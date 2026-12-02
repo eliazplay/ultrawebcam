@@ -1,0 +1,32 @@
+name: Build UltraWebcam Windows
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Syntax check and build
+        run: |
+          python -m py_compile app.py
+          pip install pyinstaller==6.12.0
+          pyinstaller --onefile --windowed --name UltraWebcam app.py
+      - name: Bundle scrcpy
+        shell: pwsh
+        run: |
+          $version = "3.3.4"
+          Invoke-WebRequest "https://github.com/Genymobile/scrcpy/releases/download/v$version/scrcpy-win64-v$version.zip" -OutFile scrcpy.zip
+          Expand-Archive scrcpy.zip -DestinationPath unpack
+          Move-Item "unpack/scrcpy-win64-v$version" dist/scrcpy
+          Copy-Item README.md dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UltraWebcam-Windows
+          path: dist/
