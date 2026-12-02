@@ -1,4 +1,4 @@
-import os
+import re
 import sys
 import subprocess
 import threading
@@ -14,8 +14,8 @@ if not VENDOR.exists():
 ADB = VENDOR / "adb.exe"
 SCRCPY = VENDOR / "scrcpy.exe"
 root = tk.Tk()
-root.title("UltraWebcam v0.2.0 | USB Camera")
-root.geometry("720x580")
+root.title("UltraWebcam v0.3.0 | USB Camera")
+root.geometry("780x660")
 root.configure(bg="#171b24")
 style = ttk.Style(root)
 style.theme_use("clam")
@@ -27,11 +27,12 @@ frame.pack(fill="both", expand=True)
 ttk.Label(frame, text="UltraWebcam", font=("Segoe UI", 26, "bold")).pack(anchor="w")
 ttk.Label(frame, text="Camara Android por USB | Vista previa para OBS").pack(anchor="w", pady=(0,12))
 device = tk.StringVar()
-resolution = tk.StringVar(value="3840x2160")
-fps = tk.StringVar(value="30")
+resolution = tk.StringVar(value="1920x1080")
+fps = tk.StringVar(value="60")
 codec = tk.StringVar(value="h264")
-bitrate = tk.StringVar(value="40M")
-facing = tk.StringVar(value="back")
+bitrate = tk.StringVar(value="25M")
+camera = tk.StringVar(value="4")
+high_speed = tk.BooleanVar(value=True)
 def field(label, var, values):
     row = ttk.Frame(frame)
     row.pack(fill="x", pady=4)
@@ -40,16 +41,39 @@ def field(label, var, values):
     combo.pack(side="left", fill="x", expand=True)
     return combo
 devices = field("Dispositivo USB", device, [])
-field("Resolucion solicitada", resolution, ["3840x2160","1920x1080","1280x720"])
+field("Resolucion solicitada", resolution, ["3840x2160","2560x1440","1920x1080","1280x720"])
 field("FPS solicitados", fps, ["30","60"])
 field("Codec", codec, ["h264","h265"])
-field("Bitrate", bitrate, ["10M","20M","40M","60M","80M"])
-field("Camara", facing, ["back","front"])
+field("Bitrate", bitrate, ["10M","15M","20M","25M","30M","40M","60M","80M"])
+field("ID de camara", camera, ["0","1","2","3","4"])
+row = ttk.Frame(frame)
+row.pack(fill="x", pady=4)
+check = ttk.Checkbutton(row, text="Alta velocidad (120 FPS de captura)", variable=high_speed)
+check.pack(side="left")
+def preset():
+    resolution.set("1920x1080")
+    fps.set("60")
+    codec.set("h264")
+    bitrate.set("25M")
+    camera.set("4")
+    high_speed.set(True)
+ttk.Button(row,text="Perfil Redmi 1080p60",command=preset).pack(side="right")
+status = tk.StringVar(value="Sin captura")
+ttk.Label(frame,textvariable=status,font=("Segoe UI", 13, "bold")).pack(anchor="w",pady=4)
 log = tk.Text(frame, height=9, bg="#10131a", fg="#d0dcec", wrap="word")
 events = queue.Queue()
 proc = None
 def append(s):
+    match = re.search(r"INFO:\s*(\d+) fps", s)
+    if match:
+        status.set("FPS mostrados: " + match.group(1))
+    elif "Camera capture failed" in s:
+        status.set("Error de captura en Android")
+    elif "Proceso finalizado:" in s:
+        status.set("Captura detenida")
     log.insert("end", s+"\n")
+    if int(log.index("end-1c").split(".")[0]) > 1200:
+        log.delete("1.0", "201.0")
     log.see("end")
 def poll():
     while not events.empty():
@@ -95,9 +119,15 @@ def launch(list_only=False):
         return
     args = [str(SCRCPY), "-s", device.get()]
     if list_only:
-        args += ["--list-cameras","--list-camera-sizes"]
+        args += ["--list-camera-sizes"]
     else:
-        args += ["--video-source=camera","--camera-facing="+facing.get(),"--camera-size="+resolution.get(),"--camera-fps="+fps.get(),"--video-codec="+codec.get(),"--video-bit-rate="+bitrate.get(),"--no-audio","--window-title=UltraWebcam Video","--no-control","--print-fps"]
+        if high_speed.get() and resolution.get() not in ("1920x1080", "1280x720"):
+            messagebox.showwarning("Alta velocidad","Desactiva alta velocidad para esta resolucion.")
+            return
+        args += ["--video-source=camera","--camera-id="+camera.get(),"--camera-size="+resolution.get(),"--camera-fps="+("120" if high_speed.get() else fps.get()),"--video-codec="+codec.get(),"--video-bit-rate="+bitrate.get(),"--no-audio","--window-title=UltraWebcam Video","--no-control","--print-fps"]
+        if high_speed.get():
+            args += ["--camera-high-speed","--max-fps="+fps.get()]
+        status.set("Iniciando captura...")
     try:
         proc = subprocess.Popen(args,cwd=VENDOR,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,errors="replace",creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
         current = proc
