@@ -10,14 +10,18 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-go@v5
         with:
-          python-version: '3.12'
-      - name: Syntax check and build
+          go-version: '1.23.x'
+          cache: false
+      - name: Build native Windows application
+        shell: pwsh
         run: |
-          python -m py_compile app.py
-          pip install pyinstaller==6.12.0
-          pyinstaller --onefile --windowed --name UltraWebcam app.py
+          New-Item -ItemType Directory -Force dist
+          $env:CGO_ENABLED = "0"
+          $env:GOOS = "windows"
+          $env:GOARCH = "amd64"
+          go build -trimpath -ldflags "-s -w -H windowsgui" -o dist/UltraWebcam.exe main.go
       - name: Bundle scrcpy
         shell: pwsh
         run: |
@@ -25,8 +29,8 @@ jobs:
           Invoke-WebRequest "https://github.com/Genymobile/scrcpy/releases/download/v$version/scrcpy-win64-v$version.zip" -OutFile scrcpy.zip
           Expand-Archive scrcpy.zip -DestinationPath unpack
           Move-Item "unpack/scrcpy-win64-v$version" dist/scrcpy
-          Copy-Item README.md dist/
+          Copy-Item README.md,main.go,UltraWebcam-OBS.lua dist/
       - uses: actions/upload-artifact@v4
         with:
-          name: UltraWebcam-Windows
+          name: UltraWebcam-v0.4.0-Windows-x64
           path: dist/
