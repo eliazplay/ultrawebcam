@@ -14,7 +14,7 @@ if not VENDOR.exists():
 ADB = VENDOR / "adb.exe"
 SCRCPY = VENDOR / "scrcpy.exe"
 root = tk.Tk()
-root.title("UltraWebcam | USB Camera")
+root.title("UltraWebcam v0.2.0 | USB Camera")
 root.geometry("720x580")
 root.configure(bg="#171b24")
 style = ttk.Style(root)
@@ -56,7 +56,7 @@ def poll():
         kind, data = events.get()
         if kind == "devices":
             devices["values"] = data
-            device.set(data[0] if data else "")
+            device.set(device.get() if device.get() in data else (data[0] if data else ""))
             append("USB: "+(", ".join(data) if data else "Sin dispositivos autorizados"))
         else:
             append(data)
@@ -65,7 +65,15 @@ def refresh():
     def work():
         try:
             out = subprocess.check_output([str(ADB),"devices","-l"],text=True,stderr=subprocess.STDOUT,timeout=15)
-            serials = [l.split()[0] for l in out.splitlines() if len(l.split())>1 and l.split()[1]=="device" and "usb:" in l]
+            serials = []
+            for line in out.splitlines():
+                parts = line.split()
+                if len(parts) < 2 or parts[1] != "device":
+                    continue
+                if "usb:" in line or (":" not in parts[0] and not parts[0].startswith(("emulator-", "adb-"))):
+                    serials.append(parts[0])
+            if "unauthorized" in out:
+                events.put(("log","Autoriza la depuracion USB en la pantalla del telefono."))
             events.put(("devices",serials))
             events.put(("log",out))
         except Exception as e:
@@ -76,14 +84,20 @@ def launch(list_only=False):
     if proc and proc.poll() is None:
         messagebox.showinfo("UltraWebcam","Deten la sesion actual primero.")
         return
+    if not ADB.is_file() or not SCRCPY.is_file():
+        messagebox.showerror("Dependencias","Falta la carpeta scrcpy junto al programa.")
+        return
     if not device.get():
         messagebox.showwarning("USB","Conecta y autoriza el telefono.")
+        return
+    if not list_only and resolution.get() == "3840x2160" and fps.get() == "60":
+        messagebox.showwarning("4K","Selecciona 30 FPS para 4K en el Redmi Note 12 Pro+.")
         return
     args = [str(SCRCPY), "-s", device.get()]
     if list_only:
         args += ["--list-cameras","--list-camera-sizes"]
     else:
-        args += ["--video-source=camera","--camera-facing="+facing.get(),"--camera-size="+resolution.get(),"--camera-fps="+fps.get(),"--video-codec="+codec.get(),"--video-bit-rate="+bitrate.get(),"--no-audio","--window-title=UltraWebcam Video","--no-control"]
+        args += ["--video-source=camera","--camera-facing="+facing.get(),"--camera-size="+resolution.get(),"--camera-fps="+fps.get(),"--video-codec="+codec.get(),"--video-bit-rate="+bitrate.get(),"--no-audio","--window-title=UltraWebcam Video","--no-control","--print-fps"]
     try:
         proc = subprocess.Popen(args,cwd=VENDOR,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,errors="replace",creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
         current = proc
